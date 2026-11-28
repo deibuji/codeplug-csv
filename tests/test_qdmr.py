@@ -10,10 +10,12 @@ import yaml
 from codeplug_csv.models import AnytoneChannel, AnytoneZone, TalkGroup
 from codeplug_csv.qdmr import (
     ANALOG_KEY,
+    APRS_ID,
     DIGITAL_KEY,
     GROUP_LIST_ID,
     RADIO_ID_ID,
     build_codeplug,
+    normalise_locator,
     write_qdmr,
 )
 
@@ -71,6 +73,21 @@ def simplex_channel() -> AnytoneChannel:
         bandwidth="12.5K",
         power="Low",
         tx_prohibit="On",
+    )
+
+
+@pytest.fixture
+def aprs_channel() -> AnytoneChannel:
+    return AnytoneChannel(
+        name="APRS 144.8000",
+        rx_freq="144.80000",
+        tx_freq="144.80000",
+        channel_type="A-Analog",
+        bandwidth="12.5K",
+        power="High",
+        aprs_rx="On",
+        aprs_report_type="Analog",
+        analog_aprs_ptt_mode="Start Of Transmission",
     )
 
 
@@ -276,6 +293,182 @@ class TestBuildCodeplug:
         )
         with pytest.raises(ValueError, match="exactly one zone"):
             build_codeplug(channels + [orphan], zones, talkgroups)
+
+
+class TestAprs:
+    def _build(
+        self,
+        analog_channel,
+        digital_channel,
+        simplex_channel,
+        aprs_channel,
+        talkgroups,
+        **kwargs,
+    ):
+        channels = [
+            analog_channel,
+            digital_channel,
+            simplex_channel,
+            aprs_channel,
+        ]
+        zones = [
+            AnytoneZone(name="NE 2m FM", channels=[analog_channel]),
+            AnytoneZone(name="LONDON 70cm DMR", channels=[digital_channel]),
+            AnytoneZone(name="PMR446", channels=[simplex_channel]),
+            AnytoneZone(name="APRS", channels=[aprs_channel]),
+        ]
+        return build_codeplug(
+            channels,
+            zones,
+            talkgroups,
+            dmr_id=2345678,
+            callsign="M0ABC",
+            **kwargs,
+        )
+
+    def test_absent_without_locator(self, channels, zones, talkgroups):
+        codeplug = build_codeplug(channels, zones, talkgroups)
+        assert "positioning" not in codeplug
+        assert "gnss" not in codeplug["settings"]
+
+    def test_locator_is_validated_and_normalised(self):
+        assert normalise_locator("io91wm") == "IO91WM"
+        assert normalise_locator("IO91") == "IO91"
+        assert normalise_locator("IO91WM12") == "IO91WM12"
+        with pytest.raises(ValueError, match="invalid Maidenhead locator"):
+            normalise_locator("not-a-locator")
+
+    def test_system_uses_fixed_grid_square(
+        self,
+        analog_channel,
+        digital_channel,
+        simplex_channel,
+        aprs_channel,
+        talkgroups,
+    ):
+        codeplug = self._build(
+            analog_channel,
+            digital_channel,
+            simplex_channel,
+            aprs_channel,
+            talkgroups,
+            aprs_locator="IO91WM",
+        )
+
+        assert codeplug["settings"]["gnss"] == {
+            "fixedPositionEnabled": True,
+            "fixedPosition": "IO91WM",
+        }
+        system = codeplug["positioning"][0]["aprs"]
+        assert system["id"] == APRS_ID
+        assert system["revert"] == "ch4"
+        assert system["source"] == "M0ABC-7"
+        assert system["destination"] == "APAT81-0"
+        assert system["path"] == ["WIDE1-1", "WIDE2-1"]
+        assert system["period"] == 0
+
+    def test_aprs_channel_links_and_ptt_mode(
+        self,
+        analog_channel,
+        digital_channel,
+        simplex_channel,
+        aprs_channel,
+        talkgroups,
+    ):
+        codeplug = self._build(
+            analog_channel,
+            digital_channel,
+            simplex_channel,
+            aprs_channel,
+            talkgroups,
+            aprs_locator="IO91WM",
+        )
+
+        assert _body(codeplug, "APRS 144.8000")["aprs"] == APRS_ID
+        assert _body(codeplug, "APRS 144.8000")["anytone"] == {
+            "aprsPTT": "Start"
+        }
+        assert "aprs" not in _body(codeplug, "GB3CD-L 2m FM")
+
+    def test_end_of_transmission_maps_to_end(
+        self,
+        analog_channel,
+        digital_channel,
+        simplex_channel,
+        aprs_channel,
+        talkgroups,
+    ):
+        aprs_channel.analog_aprs_ptt_mode = "End Of Transmission"
+        codeplug = self._build(
+            analog_channel,
+            digital_channel,
+            simplex_channel,
+            aprs_channel,
+            talkgroups,
+            aprs_locator="IO91WM",
+        )
+        assert _body(codeplug, "APRS 144.8000")["anytone"] == {
+            "aprsPTT": "End"
+        }
+
+    def test_path_and_period_options(
+        self,
+        analog_channel,
+        digital_channel,
+        simplex_channel,
+        aprs_channel,
+        talkgroups,
+    ):
+        codeplug = self._build(
+            analog_channel,
+            digital_channel,
+            simplex_channel,
+            aprs_channel,
+            talkgroups,
+            aprs_locator="IO91WM",
+            aprs_path="WIDE1-1",
+            aprs_period=300,
+        )
+        system = codeplug["positioning"][0]["aprs"]
+        assert system["path"] == ["WIDE1-1"]
+        assert system["period"] == 300
+
+    def test_custom_destination_and_ssid(
+        self,
+        analog_channel,
+        digital_channel,
+        simplex_channel,
+        aprs_channel,
+        talkgroups,
+    ):
+        codeplug = self._build(
+            analog_channel,
+            digital_channel,
+            simplex_channel,
+            aprs_channel,
+            talkgroups,
+            aprs_locator="IO91WM",
+            aprs_ssid=9,
+            aprs_destination="APRS-0",
+        )
+        system = codeplug["positioning"][0]["aprs"]
+        assert system["source"] == "M0ABC-9"
+        assert system["destination"] == "APRS-0"
+
+    def test_aprs_without_channel_is_omitted(
+        self, channels, zones, talkgroups, caplog
+    ):
+        codeplug = build_codeplug(
+            channels, zones, talkgroups, aprs_locator="IO91WM"
+        )
+        assert "positioning" not in codeplug
+        assert "APRS locator given but no analog APRS channel" in caplog.text
+
+    def test_ssid_and_period_are_validated(self, channels, zones, talkgroups):
+        with pytest.raises(ValueError, match="SSID"):
+            build_codeplug(channels, zones, talkgroups, aprs_ssid=16)
+        with pytest.raises(ValueError, match="period"):
+            build_codeplug(channels, zones, talkgroups, aprs_period=-1)
 
 
 class TestWriteQdmr:

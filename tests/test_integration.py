@@ -174,6 +174,49 @@ class TestEndToEnd:
                 or body["groupList"] in group_ids
             )
 
+    def test_qdmr_aprs_uses_fixed_grid_square(
+        self, tmp_path, per_band_api_data, sample_bm_data
+    ):
+        with mocked_http(per_band_api_data, sample_bm_data):
+            main(
+                [
+                    "-o",
+                    str(tmp_path),
+                    "-q",
+                    "--format",
+                    "qdmr",
+                    "--dmr-id",
+                    "2345678",
+                    "--callsign",
+                    "M0ABC",
+                    "--aprs-locator",
+                    "IO91WM",
+                    "--aprs-message",
+                    "TEST IO91WM",
+                ]
+            )
+
+        with open(tmp_path / "codeplug.yaml", encoding="utf-8") as f:
+            codeplug = yaml.safe_load(f)
+
+        assert codeplug["settings"]["gnss"] == {
+            "fixedPositionEnabled": True,
+            "fixedPosition": "IO91WM",
+        }
+        system = codeplug["positioning"][0]["aprs"]
+        assert system["source"] == "M0ABC-7"
+        assert system["destination"] == "APAT81-0"
+        assert system["path"] == ["WIDE1-1", "WIDE2-1"]
+        assert system["anytone"]["reportPosition"] is True
+
+        aprs_channel = next(
+            next(iter(entry.values()))
+            for entry in codeplug["channels"]
+            if next(iter(entry.values()))["name"] == "APRS 144.8000"
+        )
+        assert aprs_channel["aprs"] == "aprs1"
+        assert aprs_channel["anytone"] == {"aprsPTT": "Start"}
+
     def test_format_anytone_omits_qdmr(
         self, tmp_path, per_band_api_data, sample_bm_data
     ):

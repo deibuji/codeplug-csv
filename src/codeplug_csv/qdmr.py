@@ -10,12 +10,14 @@ Schema notes (verified against upstream ``lib/config.cc``):
 * References are by ``id``: zones list channel ids in ``A``, channels point at
   a contact id and a group list id.
 * A DMR talkgroup is just a contact with ``type: GroupCall``.
+* Analog APRS is one ``positioning`` entry plus an ``aprs`` channel reference.
 * Unknown keys are silently ignored, so the writer validates its own links.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +70,20 @@ PLACEHOLDER_CALLSIGN = "NOCALL"
 GROUP_LIST_ID = "grp_uk"
 GROUP_LIST_NAME = "UK ALL"
 GROUP_LIST_MAX_CONTACTS = 64
+
+# Analog APRS system emitted into the qDMR output when --aprs-locator is set.
+# The AnyTone radio supports exactly one FM APRS system, so a fixed id is fine.
+APRS_ID = "aprs1"
+APRS_SYSTEM_NAME = "APRS UK"
+APRS_DEFAULT_DESTINATION = "APAT81"
+APRS_DEFAULT_PATH = "WIDE1-1,WIDE2-1"
+APRS_DEFAULT_SSID = 7
+APRS_DEFAULT_ICON = "Jogger"
+APRS_TX_DELAY = "600 ms"
+APRS_PREWAVE_DELAY = "600 ms"
+MAX_APRS_CALL = 6
+
+LOCATOR_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?$")
 
 RADIO_ID_ID = "radioid1"
 
@@ -188,6 +204,8 @@ def _channel_body(
     channel: AnytoneChannel,
     channel_id: str,
     contact_by_name: dict[str, str],
+    *,
+    aprs_id: str | None = None,
 ) -> dict[str, Any]:
     """Build the type-specific body of a single channel entry."""
     body: dict[str, Any] = {
@@ -238,6 +256,15 @@ def _channel_body(
     if channel.tx_prohibit == "On":
         body["rxOnly"] = True
 
+    # Link the APRS-enabled channel to the FM APRS system.  qDMR enables
+    # APRS RX on the system's revert channel and writes the PTT upload mode
+    # from the AnyTone channel extension.
+    if aprs_id is not None and channel.aprs_report_type == "Analog":
+        body["aprs"] = aprs_id
+        ptt_mode = _aprs_ptt_mode(channel.analog_aprs_ptt_mode)
+        if ptt_mode != "Off":
+            body["anytone"] = {"aprsPTT": ptt_mode}
+
     return {key: body}
 
 
@@ -252,6 +279,99 @@ def _normalise_callsign(callsign: str) -> str:
     return text
 
 
+def normalise_locator(locator: str) -> str:
+    """Validate and upper-case a Maidenhead locator.
+
+    qDMR accepts 4, 6 or 8 character locators and converts them to the centre
+    of the square, which is exactly what we want for a privacy-preserving
+    fixed APRS position.
+    """
+    text = locator.strip().upper()
+    if not LOCATOR_RE.match(text):
+        raise ValueError(f"invalid Maidenhead locator: {locator!r}")
+    return text
+
+
+def _normalise_aprs_call(call: str) -> str:
+    """Fit an APRS callsign into the radio's 6 character source/dest field."""
+    text = call.strip().upper().split("-", 1)[0] or PLACEHOLDER_CALLSIGN
+    if len(text) > MAX_APRS_CALL:
+        logger.warning(
+            "APRS callsign %r truncated to %d characters", text, MAX_APRS_CALL
+        )
+        text = text[:MAX_APRS_CALL]
+    return text
+
+
+def _normalise_aprs_destination(value: str) -> str:
+    """Return an APRS TOCALL in qDMR's ``CALL-SSID`` form."""
+    text = value.strip().upper() or APRS_DEFAULT_DESTINATION
+    if "-" in text:
+        call, _, ssid = text.rpartition("-")
+        if not ssid.isdigit() or not 0 <= int(ssid) <= 15:
+            raise ValueError(f"invalid APRS destination SSID: {value!r}")
+        return f"{_normalise_aprs_call(call)}-{int(ssid)}"
+    return f"{_normalise_aprs_call(text)}-0"
+
+
+def _normalise_aprs_path(path: str) -> list[str]:
+    """Split a comma-separated APRS path into qDMR's list form."""
+    return [part.strip().upper() for part in path.split(",") if part.strip()]
+
+
+def _aprs_ptt_mode(value: str) -> str:
+    """Map the Anytone CSV PTT string onto qDMR's APRS PTT enum."""
+    return {
+        "Start Of Transmission": "Start",
+        "End Of Transmission": "End",
+    }.get(value, "Off")
+
+
+def _build_aprs_system(
+    *,
+    channel_id: str,
+    callsign: str,
+    ssid: int,
+    destination: str,
+    path: str,
+    message: str,
+    period: int,
+) -> dict[str, Any]:
+    """Build the single FM APRS system for the qDMR codeplug."""
+    system: dict[str, Any] = {
+        "id": APRS_ID,
+        "name": APRS_SYSTEM_NAME,
+        "period": period,
+        "revert": channel_id,
+        "icon": APRS_DEFAULT_ICON,
+        "destination": _normalise_aprs_destination(destination),
+        "source": f"{_normalise_aprs_call(callsign)}-{ssid}",
+        "anytone": {
+            "txDelay": APRS_TX_DELAY,
+            "preWaveDelay": APRS_PREWAVE_DELAY,
+            "passAll": False,
+            "reportPosition": True,
+            "reportMicE": False,
+            "reportObject": False,
+            "reportItem": False,
+            "reportMessage": False,
+            "reportWeather": False,
+            "reportNMEA": False,
+            "reportStatus": False,
+            "reportOther": False,
+        },
+    }
+
+    if message:
+        system["message"] = message
+
+    path_parts = _normalise_aprs_path(path)
+    if path_parts:
+        system["path"] = path_parts
+
+    return system
+
+
 def _check_links(codeplug: dict[str, Any]) -> None:
     """Fail loudly on dangling references, which dmrconf would reject.
 
@@ -260,6 +380,9 @@ def _check_links(codeplug: dict[str, Any]) -> None:
     """
     contact_ids = {contact["dmr"]["id"] for contact in codeplug["contacts"]}
     group_ids = {group["id"] for group in codeplug["groupLists"]}
+    aprs_ids = {
+        system["aprs"]["id"] for system in codeplug.get("positioning", [])
+    }
     channel_ids = [
         next(iter(entry.values()))["id"] for entry in codeplug["channels"]
     ]
@@ -279,6 +402,18 @@ def _check_links(codeplug: dict[str, Any]) -> None:
         group = body.get("groupList")
         if group is not None and group not in group_ids:
             raise ValueError(f"Dangling group list reference {group!r}")
+        aprs = body.get("aprs")
+        if aprs is not None and aprs not in aprs_ids:
+            raise ValueError(f"Dangling APRS reference {aprs!r}")
+
+    for system in codeplug.get("positioning", []):
+        aprs = system.get("aprs")
+        if aprs is None:
+            continue
+        if aprs.get("revert") not in known:
+            raise ValueError(
+                f"Dangling APRS revert channel reference {aprs.get('revert')!r}"
+            )
 
     members: list[str] = []
     for zone in codeplug["zones"]:
@@ -305,8 +440,24 @@ def build_codeplug(
     *,
     dmr_id: int = PLACEHOLDER_DMR_ID,
     callsign: str = PLACEHOLDER_CALLSIGN,
+    aprs_locator: str | None = None,
+    aprs_ssid: int = APRS_DEFAULT_SSID,
+    aprs_path: str = APRS_DEFAULT_PATH,
+    aprs_destination: str = APRS_DEFAULT_DESTINATION,
+    aprs_message: str = "",
+    aprs_period: int = 0,
 ) -> dict[str, Any]:
-    """Assemble a device independent qDMR codeplug as a plain dict."""
+    """Assemble a device independent qDMR codeplug as a plain dict.
+
+    Analog APRS is emitted only when *aprs_locator* is given.  The locator is
+    used as a fixed position, so the radio reports the centre of that grid
+    square instead of a GPS position.
+    """
+    if not 0 <= aprs_ssid <= 15:
+        raise ValueError("APRS SSID must be between 0 and 15")
+    if aprs_period < 0:
+        raise ValueError("APRS period must not be negative")
+
     zones = drop_empty_zones(zones)
     names = [channel.name for channel in channels]
     if len(set(names)) != len(names):
@@ -317,6 +468,54 @@ def build_codeplug(
         name: f"ch{index}" for index, name in enumerate(names, start=1)
     }
 
+    settings: dict[str, Any] = {"defaultID": RADIO_ID_ID}
+    positioning: list[dict[str, Any]] | None = None
+    aprs_id: str | None = None
+    if aprs_locator is not None:
+        locator = normalise_locator(aprs_locator)
+        aprs_channels = [
+            channel
+            for channel in channels
+            if channel.aprs_report_type == "Analog"
+        ]
+        if not aprs_channels:
+            logger.warning(
+                "APRS locator given but no analog APRS channel exists; "
+                "no APRS system will be written"
+            )
+        else:
+            aprs_channel = aprs_channels[0]
+            if len(aprs_channels) > 1:
+                logger.warning(
+                    "Multiple analog APRS channels found; only %r is linked "
+                    "to the APRS system",
+                    aprs_channel.name,
+                )
+            if callsign.strip().upper() == PLACEHOLDER_CALLSIGN:
+                logger.warning(
+                    "APRS source uses the placeholder callsign %s; "
+                    "pass --callsign to set your own",
+                    PLACEHOLDER_CALLSIGN,
+                )
+            settings["gnss"] = {
+                "fixedPositionEnabled": True,
+                "fixedPosition": locator,
+            }
+            aprs_id = APRS_ID
+            positioning = [
+                {
+                    "aprs": _build_aprs_system(
+                        channel_id=channel_ids[aprs_channel.name],
+                        callsign=callsign,
+                        ssid=aprs_ssid,
+                        destination=aprs_destination,
+                        path=aprs_path,
+                        message=aprs_message,
+                        period=aprs_period,
+                    )
+                }
+            ]
+
     contacts = _build_contacts(talkgroups)
     contact_by_name = {
         contact["dmr"]["name"]: contact["dmr"]["id"] for contact in contacts
@@ -325,7 +524,7 @@ def build_codeplug(
 
     codeplug: dict[str, Any] = {
         "version": QDMR_VERSION,
-        "settings": {"defaultID": RADIO_ID_ID},
+        "settings": settings,
         "radioIDs": [
             {
                 "dmr": {
@@ -338,7 +537,12 @@ def build_codeplug(
         "contacts": contacts,
         "groupLists": [group_list],
         "channels": [
-            _channel_body(channel, channel_ids[channel.name], contact_by_name)
+            _channel_body(
+                channel,
+                channel_ids[channel.name],
+                contact_by_name,
+                aprs_id=aprs_id,
+            )
             for channel in channels
         ],
         "zones": [
@@ -350,6 +554,9 @@ def build_codeplug(
             for index, zone in enumerate(zones, start=1)
         ],
     }
+
+    if positioning is not None:
+        codeplug["positioning"] = positioning
 
     _check_links(codeplug)
     return codeplug
@@ -363,10 +570,26 @@ def write_qdmr(
     *,
     dmr_id: int = PLACEHOLDER_DMR_ID,
     callsign: str = PLACEHOLDER_CALLSIGN,
+    aprs_locator: str | None = None,
+    aprs_ssid: int = APRS_DEFAULT_SSID,
+    aprs_path: str = APRS_DEFAULT_PATH,
+    aprs_destination: str = APRS_DEFAULT_DESTINATION,
+    aprs_message: str = "",
+    aprs_period: int = 0,
 ) -> Path:
     """Write ``codeplug.yaml`` for qDMR / dmrconf."""
     codeplug = build_codeplug(
-        channels, zones, talkgroups, dmr_id=dmr_id, callsign=callsign
+        channels,
+        zones,
+        talkgroups,
+        dmr_id=dmr_id,
+        callsign=callsign,
+        aprs_locator=aprs_locator,
+        aprs_ssid=aprs_ssid,
+        aprs_path=aprs_path,
+        aprs_destination=aprs_destination,
+        aprs_message=aprs_message,
+        aprs_period=aprs_period,
     )
 
     if dmr_id == PLACEHOLDER_DMR_ID:

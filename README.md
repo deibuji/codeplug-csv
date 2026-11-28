@@ -44,6 +44,7 @@ codeplug-csv --no-contacts -o output/      # Skip the RadioID contact download
 codeplug-csv --format anytone -o output/   # Anytone CSVs only (no codeplug.yaml)
 codeplug-csv --format qdmr -o output/      # qDMR YAML only
 codeplug-csv --dmr-id 2345678 --callsign M0ABC -o output/   # Your own DMR identity
+codeplug-csv --callsign M0ABC --aprs-locator IO91WM -o output/  # qDMR APRS at grid centre
 ```
 
 Or run as a module:
@@ -78,6 +79,21 @@ list containing all UK group calls. Private calls (parrots) are listed as contac
 but excluded from the group list, because radios silently drop them there.
 Analog channels carry bandwidth and CTCSS tones; receive-only channels (PMR446,
 marine VHF) are marked `rxOnly`.
+
+Analog APRS is added when `--aprs-locator` is given. The YAML then contains an
+FM APRS system linked to `APRS 144.8000`, with a fixed position at the centre of
+the supplied Maidenhead locator. The radio therefore reports the grid square,
+not a live GPS position:
+
+```bash
+codeplug-csv --callsign M0ABC --aprs-locator IO91WM -o output/
+dmrconf write --radio=d878uv output/codeplug.yaml
+```
+
+`--aprs-ssid` (default 7), `--aprs-path` (default `WIDE1-1,WIDE2-1`),
+`--aprs-destination` (default `APAT81`), `--aprs-message` and `--aprs-period`
+(default 0, i.e. PTT upload only) control the APRS system. Without
+`--aprs-locator`, no APRS system is written to the YAML.
 
 **You must set your own DMR ID before programming a radio.** The RSGB data
 contains repeaters, never operators, so without `--dmr-id`/`--callsign` the file is
@@ -137,15 +153,17 @@ frequency with the Anytone APRS switches enabled:
 - `Analog APRS PTT Mode` set to `Start Of Transmission`, so pressing PTT sends
   a position packet immediately.
 
-The beacon identity, destination, path (typically `WIDE1-1,WIDE2-1` for a
-mobile), symbol, TX delay and auto-beacon interval are **global CPS settings**
-under `Tools -> APRS`; `Channel.CSV` has no columns for them. Set your callsign
-and SSID there before relying on the channel. Older D878UV (non-II) radios can
-transmit analog APRS but not decode it, so `APRS RX` has no effect on those.
+For the CSV output the beacon identity, destination, path (typically
+`WIDE1-1,WIDE2-1` for a mobile), symbol, TX delay and auto-beacon interval are
+**global CPS settings** under `Tools -> APRS`; `Channel.CSV` has no columns for
+them. Set your callsign and SSID there before relying on the channel. Older
+D878UV (non-II) radios can transmit analog APRS but not decode it, so `APRS RX`
+has no effect on those.
 
-The qDMR output contains the same 144.800 MHz analog channel, but dmrconf APRS
-systems are configured separately; the CSV-only APRS switches are not copied
-into `codeplug.yaml`.
+For qDMR output, pass `--aprs-locator` to emit the APRS system into
+`codeplug.yaml`. qDMR applies the same `APRS RX`, analog report type and PTT
+upload mode to the revert channel, and writes the locator as a fixed position.
+The APRS source call comes from `--callsign`, so set it to your own call.
 
 ### Zone labels
 

@@ -12,7 +12,15 @@ from .config import BANDS
 from .extract import BrandMeisterClient, RadioIDClient, RSGBClient
 from .load import write_channels, write_talkgroups, write_zones
 from .models import Repeater, TalkGroup
-from .qdmr import PLACEHOLDER_CALLSIGN, PLACEHOLDER_DMR_ID, write_qdmr
+from .qdmr import (
+    APRS_DEFAULT_DESTINATION,
+    APRS_DEFAULT_PATH,
+    APRS_DEFAULT_SSID,
+    PLACEHOLDER_CALLSIGN,
+    PLACEHOLDER_DMR_ID,
+    normalise_locator,
+    write_qdmr,
+)
 from .simplex import get_static_zones
 from .zones import drop_empty_zones
 from .transform import filter_repeaters, transform_repeaters
@@ -33,6 +41,25 @@ def _dmr_id(value: str) -> int:
             f"DMR ID must be between 0 and {MAX_DMR_ID}"
         )
     return number
+
+def _aprs_locator(value: str) -> str:
+    """argparse type for --aprs-locator."""
+    try:
+        return normalise_locator(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _non_negative_int(value: str) -> int:
+    """argparse type for intervals where 0 means disabled."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid integer: {value!r}") from None
+    if number < 0:
+        raise argparse.ArgumentTypeError("value must not be negative")
+    return number
+
 
 logger = logging.getLogger("codeplug_csv")
 
@@ -112,8 +139,60 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=str,
         default=PLACEHOLDER_CALLSIGN,
         help=(
-            "Your callsign for the qDMR codeplug "
+            "Your callsign for the qDMR codeplug and APRS source "
             f"(default: {PLACEHOLDER_CALLSIGN})"
+        ),
+    )
+    parser.add_argument(
+        "--aprs-locator",
+        type=_aprs_locator,
+        default=None,
+        metavar="LOCATOR",
+        help=(
+            "Enable analog APRS in the qDMR output and use the centre of "
+            "this Maidenhead locator as a fixed position (e.g. IO91WM)"
+        ),
+    )
+    parser.add_argument(
+        "--aprs-ssid",
+        type=int,
+        choices=range(0, 16),
+        default=APRS_DEFAULT_SSID,
+        metavar="0-15",
+        help=f"APRS source SSID (default: {APRS_DEFAULT_SSID})",
+    )
+    parser.add_argument(
+        "--aprs-path",
+        type=str,
+        default=APRS_DEFAULT_PATH,
+        help=(
+            "Comma-separated APRS digipeater path for qDMR output "
+            f"(default: {APRS_DEFAULT_PATH})"
+        ),
+    )
+    parser.add_argument(
+        "--aprs-destination",
+        type=str,
+        default=APRS_DEFAULT_DESTINATION,
+        help=(
+            "APRS TOCALL for qDMR output, CALL or CALL-SSID "
+            f"(default: {APRS_DEFAULT_DESTINATION})"
+        ),
+    )
+    parser.add_argument(
+        "--aprs-message",
+        type=str,
+        default="",
+        help="APRS beacon comment/message for qDMR output",
+    )
+    parser.add_argument(
+        "--aprs-period",
+        type=_non_negative_int,
+        default=0,
+        metavar="SECONDS",
+        help=(
+            "APRS auto-beacon interval for qDMR output; 0 disables automatic "
+            "beacons and leaves PTT upload only (default: 0)"
         ),
     )
     verbosity = parser.add_mutually_exclusive_group()
@@ -226,6 +305,12 @@ async def _run(args: argparse.Namespace) -> None:
             args.output_dir,
             dmr_id=args.dmr_id,
             callsign=args.callsign,
+            aprs_locator=args.aprs_locator,
+            aprs_ssid=args.aprs_ssid,
+            aprs_path=args.aprs_path,
+            aprs_destination=args.aprs_destination,
+            aprs_message=args.aprs_message,
+            aprs_period=args.aprs_period,
         )
 
     if not args.quiet:
