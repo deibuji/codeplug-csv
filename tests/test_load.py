@@ -122,6 +122,33 @@ class TestWriteChannels:
             row = next(reader)
         assert row["PTT Prohibit"] == "On"
 
+    def test_analog_aprs_fields_are_written(self, output_dir):
+        ch = AnytoneChannel(
+            name="APRS 144.8000",
+            rx_freq="144.80000",
+            tx_freq="144.80000",
+            channel_type="A-Analog",
+            bandwidth="12.5K",
+            aprs_rx="On",
+            aprs_report_type="Analog",
+            analog_aprs_ptt_mode="Start Of Transmission",
+        )
+        write_channels([ch], output_dir)
+        with open(output_dir / "Channel.CSV") as f:
+            row = next(csv.DictReader(f))
+        assert row["APRS RX"] == "On"
+        assert row["APRS Report Type"] == "Analog"
+        assert row["Analog APRS PTT Mode"] == "Start Of Transmission"
+
+    def test_non_aprs_channels_default_to_off(self, sample_channels, output_dir):
+        write_channels(sample_channels, output_dir)
+        with open(output_dir / "Channel.CSV") as f:
+            rows = list(csv.DictReader(f))
+        for row in rows:
+            assert row["APRS RX"] == "Off"
+            assert row["APRS Report Type"] == "Off"
+            assert row["Analog APRS PTT Mode"] == "Off"
+
     def test_color_code_written_to_both_columns(self, output_dir):
         ch = AnytoneChannel(
             name="GB7BS 70cm TS1",

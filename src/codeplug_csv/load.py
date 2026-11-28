@@ -43,6 +43,9 @@ def _channel_row(number: int, ch: AnytoneChannel) -> dict[str, str]:
     row["Contact"] = ch.contact
     row["Contact Call Type"] = ch.contact_call_type
     row["PTT Prohibit"] = ch.tx_prohibit
+    row["APRS RX"] = ch.aprs_rx
+    row["APRS Report Type"] = ch.aprs_report_type
+    row["Analog APRS PTT Mode"] = ch.analog_aprs_ptt_mode
 
     return row
 

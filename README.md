@@ -109,7 +109,7 @@ The RSGB API encodes DMR color codes in `modeCodes` as `M:N` (e.g. `["M:3"]` = c
 
 ### Static zones
 
-Eight additional zones are included with every codeplug:
+Nine additional zones are included with every codeplug:
 
 | Zone | Channels | Notes |
 |------|----------|-------|
@@ -121,8 +121,31 @@ Eight additional zones are included with every codeplug:
 | PMR446 | PMR 1–16 (16ch) | 446.00625–446.19375 MHz, TX prohibited |
 | ISS | 7ch | Doppler-shifted downlinks + cross-band repeater |
 | MARINE VHF | 22ch | Simplex-only channels, TX prohibited |
+| APRS | 1ch | 144.8000 MHz UK analog APRS, 12.5K NBFM, RX + beacon TX |
 
 Channel names show frequencies to 4 decimal places; the CSV Receive/Transmit columns use 5. The `CL` suffix marks a calling channel. All DV simplex channels use CC1, TS1 and TG9 (Local). The 2m DV set excludes channels designated for internet gateways, slow Morse, FM calling, GB2RS and rally talk-in. V16 (145.200) is included but is shared with the ISS Earth-to-Space uplink. The UHF DV zone also includes DV copies of U272–U286; DH3 remains the dedicated DMR calling channel. All DH and U DV channels show their frequencies in the channel name.
+
+### Analog APRS on 2m
+
+The UK (and IARU Region 1) analog APRS channel is **144.800 MHz**, 1200 baud
+AFSK, on 12.5 kHz NBFM spacing. The `APRS` zone adds a single channel at that
+frequency with the Anytone APRS switches enabled:
+
+- `APRS RX` set to `On`, so a D878UVII can decode received APRS packets.
+- `APRS Report Type` set to `Analog`, so the channel uses the radio's FM APRS
+  engine rather than DPRS.
+- `Analog APRS PTT Mode` set to `Start Of Transmission`, so pressing PTT sends
+  a position packet immediately.
+
+The beacon identity, destination, path (typically `WIDE1-1,WIDE2-1` for a
+mobile), symbol, TX delay and auto-beacon interval are **global CPS settings**
+under `Tools -> APRS`; `Channel.CSV` has no columns for them. Set your callsign
+and SSID there before relying on the channel. Older D878UV (non-II) radios can
+transmit analog APRS but not decode it, so `APRS RX` has no effect on those.
+
+The qDMR output contains the same 144.800 MHz analog channel, but dmrconf APRS
+systems are configured separately; the CSV-only APRS switches are not copied
+into `codeplug.yaml`.
 
 ### Zone labels
 

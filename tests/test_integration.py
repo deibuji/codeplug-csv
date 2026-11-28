@@ -252,6 +252,28 @@ class TestEndToEnd:
         gb7aa_zones = [r for r in rows if "GB7AA" in r["Zone Channel Member"]]
         assert gb7aa_zones, "No zone contains GB7AA"
 
+    def test_uk_analog_aprs_channel_is_generated(
+        self, tmp_path, per_band_api_data, sample_bm_data
+    ):
+        with mocked_http(per_band_api_data, sample_bm_data):
+            main(["-o", str(tmp_path), "-q"])
+
+        with open(tmp_path / "Channel.CSV") as f:
+            rows = list(csv.DictReader(f))
+        aprs = next(r for r in rows if r["Channel Name"] == "APRS 144.8000")
+
+        assert aprs["Receive Frequency"] == "144.80000"
+        assert aprs["Transmit Frequency"] == "144.80000"
+        assert aprs["Channel Type"] == "A-Analog"
+        assert aprs["Band Width"] == "12.5K"
+        assert aprs["APRS RX"] == "On"
+        assert aprs["APRS Report Type"] == "Analog"
+        assert aprs["Analog APRS PTT Mode"] == "Start Of Transmission"
+
+        with open(tmp_path / "Zone.CSV") as f:
+            zones = {r["Zone Name"]: r for r in csv.DictReader(f)}
+        assert zones["APRS"]["Zone Channel Member"] == "APRS 144.8000"
+
     def test_zone_names_are_unique(
         self, tmp_path, per_band_api_data, sample_bm_data
     ):

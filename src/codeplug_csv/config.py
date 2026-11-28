@@ -50,6 +50,18 @@ GATEWAY_LABELS: dict[str, str] = {"ANL": "AG", "DMR": "DG"}
 # DMR channels are emitted once per time slot.
 DMR_SLOTS: tuple[tuple[int, str], ...] = ((1, "TS1"), (2, "TS2"))
 
+# ---------- Anytone APRS channel settings ----------
+
+# These are the exact strings the CPS writes into the APRS columns of
+# Channel.CSV.  "APRS RX" enables analog APRS reception (D878UVII and later);
+# "APRS Report Type" selects the reporting system and "Analog APRS PTT Mode"
+# chooses whether the position packet goes out at the start or end of a
+# transmission.
+APRS_RX_ON = "On"
+APRS_REPORT_ANALOG = "Analog"
+APRS_PTT_START = "Start Of Transmission"
+APRS_PTT_END = "End Of Transmission"
+
 
 def band_label(band: str) -> str:
     """Return the user-facing band label for *band*.
