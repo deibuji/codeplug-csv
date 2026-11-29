@@ -83,6 +83,10 @@ APRS_TX_DELAY = "600 ms"
 APRS_PREWAVE_DELAY = "600 ms"
 MAX_APRS_CALL = 6
 
+# The D878UV supports GPS, BeiDou and Glonass; it has no Galileo receiver.
+# The fixed position is an APRS beacon setting, not a GNSS on/off switch.
+DEFAULT_GNSS_SYSTEMS = ["GPS", "Beidou", "Glonass"]
+
 LOCATOR_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?$")
 
 RADIO_ID_ID = "radioid1"
@@ -500,6 +504,7 @@ def build_codeplug(
             settings["gnss"] = {
                 "fixedPositionEnabled": True,
                 "fixedPosition": locator,
+                "systems": list(DEFAULT_GNSS_SYSTEMS),
             }
             aprs_id = APRS_ID
             positioning = [

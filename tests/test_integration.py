@@ -202,6 +202,7 @@ class TestEndToEnd:
         assert codeplug["settings"]["gnss"] == {
             "fixedPositionEnabled": True,
             "fixedPosition": "IO91WM",
+            "systems": ["GPS", "Beidou", "Glonass"],
         }
         system = codeplug["positioning"][0]["aprs"]
         assert system["source"] == "M0ABC-7"
