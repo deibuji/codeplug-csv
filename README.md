@@ -44,6 +44,7 @@ codeplug-csv --no-contacts -o output/      # Skip the RadioID contact download
 codeplug-csv --format anytone -o output/   # Anytone CSVs only (no codeplug.yaml)
 codeplug-csv --format qdmr -o output/      # qDMR YAML only
 codeplug-csv --dmr-id 2345678 --callsign M0ABC -o output/   # Your own DMR identity
+codeplug-csv --callsign M0ABC --aprs-locator IO91WM -o output/  # qDMR APRS at grid centre
 ```
 
 Or run as a module:
@@ -79,6 +80,21 @@ but excluded from the group list, because radios silently drop them there.
 Analog channels carry bandwidth and CTCSS tones; receive-only channels (PMR446,
 marine VHF) are marked `rxOnly`.
 
+Analog APRS is added when `--aprs-locator` is given. The YAML then contains an
+FM APRS system linked to `APRS 144.8000`, with a fixed position at the centre of
+the supplied Maidenhead locator. The radio therefore reports the grid square,
+not a live GPS position:
+
+```bash
+codeplug-csv --callsign M0ABC --aprs-locator IO91WM -o output/
+dmrconf write --radio=d878uv output/codeplug.yaml
+```
+
+`--aprs-ssid` (default 7), `--aprs-path` (default `WIDE1-1,WIDE2-1`),
+`--aprs-destination` (default `APAT81`), `--aprs-message` and `--aprs-period`
+(default 0, i.e. PTT upload only) control the APRS system. Without
+`--aprs-locator`, no APRS system is written to the YAML.
+
 **You must set your own DMR ID before programming a radio.** The RSGB data
 contains repeaters, never operators, so without `--dmr-id`/`--callsign` the file is
 written with a clearly marked placeholder (`number: 0`, `name: NOCALL`). Either
@@ -109,7 +125,7 @@ The RSGB API encodes DMR color codes in `modeCodes` as `M:N` (e.g. `["M:3"]` = c
 
 ### Static zones
 
-Eight additional zones are included with every codeplug:
+Nine additional zones are included with every codeplug:
 
 | Zone | Channels | Notes |
 |------|----------|-------|
@@ -121,8 +137,33 @@ Eight additional zones are included with every codeplug:
 | PMR446 | PMR 1–16 (16ch) | 446.00625–446.19375 MHz, TX prohibited |
 | ISS | 7ch | Doppler-shifted downlinks + cross-band repeater |
 | MARINE VHF | 22ch | Simplex-only channels, TX prohibited |
+| APRS | 1ch | 144.8000 MHz UK analog APRS, 12.5K NBFM, RX + beacon TX |
 
 Channel names show frequencies to 4 decimal places; the CSV Receive/Transmit columns use 5. The `CL` suffix marks a calling channel. All DV simplex channels use CC1, TS1 and TG9 (Local). The 2m DV set excludes channels designated for internet gateways, slow Morse, FM calling, GB2RS and rally talk-in. V16 (145.200) is included but is shared with the ISS Earth-to-Space uplink. The UHF DV zone also includes DV copies of U272–U286; DH3 remains the dedicated DMR calling channel. All DH and U DV channels show their frequencies in the channel name.
+
+### Analog APRS on 2m
+
+The UK (and IARU Region 1) analog APRS channel is **144.800 MHz**, 1200 baud
+AFSK, on 12.5 kHz NBFM spacing. The `APRS` zone adds a single channel at that
+frequency with the Anytone APRS switches enabled:
+
+- `APRS RX` set to `On`, so a D878UVII can decode received APRS packets.
+- `APRS Report Type` set to `Analog`, so the channel uses the radio's FM APRS
+  engine rather than DPRS.
+- `Analog APRS PTT Mode` set to `Start Of Transmission`, so pressing PTT sends
+  a position packet immediately.
+
+For the CSV output the beacon identity, destination, path (typically
+`WIDE1-1,WIDE2-1` for a mobile), symbol, TX delay and auto-beacon interval are
+**global CPS settings** under `Tools -> APRS`; `Channel.CSV` has no columns for
+them. Set your callsign and SSID there before relying on the channel. Older
+D878UV (non-II) radios can transmit analog APRS but not decode it, so `APRS RX`
+has no effect on those.
+
+For qDMR output, pass `--aprs-locator` to emit the APRS system into
+`codeplug.yaml`. qDMR applies the same `APRS RX`, analog report type and PTT
+upload mode to the revert channel, and writes the locator as a fixed position.
+The APRS source call comes from `--callsign`, so set it to your own call.
 
 ### Zone labels
 

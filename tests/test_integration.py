@@ -174,6 +174,50 @@ class TestEndToEnd:
                 or body["groupList"] in group_ids
             )
 
+    def test_qdmr_aprs_uses_fixed_grid_square(
+        self, tmp_path, per_band_api_data, sample_bm_data
+    ):
+        with mocked_http(per_band_api_data, sample_bm_data):
+            main(
+                [
+                    "-o",
+                    str(tmp_path),
+                    "-q",
+                    "--format",
+                    "qdmr",
+                    "--dmr-id",
+                    "2345678",
+                    "--callsign",
+                    "M0ABC",
+                    "--aprs-locator",
+                    "IO91WM",
+                    "--aprs-message",
+                    "TEST IO91WM",
+                ]
+            )
+
+        with open(tmp_path / "codeplug.yaml", encoding="utf-8") as f:
+            codeplug = yaml.safe_load(f)
+
+        assert codeplug["settings"]["gnss"] == {
+            "fixedPositionEnabled": True,
+            "fixedPosition": "IO91WM",
+            "systems": ["GPS", "Beidou", "Glonass"],
+        }
+        system = codeplug["positioning"][0]["aprs"]
+        assert system["source"] == "M0ABC-7"
+        assert system["destination"] == "APAT81-0"
+        assert system["path"] == ["WIDE1-1", "WIDE2-1"]
+        assert system["anytone"]["reportPosition"] is True
+
+        aprs_channel = next(
+            next(iter(entry.values()))
+            for entry in codeplug["channels"]
+            if next(iter(entry.values()))["name"] == "APRS 144.8000"
+        )
+        assert aprs_channel["aprs"] == "aprs1"
+        assert aprs_channel["anytone"] == {"aprsPTT": "Start"}
+
     def test_format_anytone_omits_qdmr(
         self, tmp_path, per_band_api_data, sample_bm_data
     ):
@@ -251,6 +295,28 @@ class TestEndToEnd:
         assert "LONDON UHF DV" in zone_names
         gb7aa_zones = [r for r in rows if "GB7AA" in r["Zone Channel Member"]]
         assert gb7aa_zones, "No zone contains GB7AA"
+
+    def test_uk_analog_aprs_channel_is_generated(
+        self, tmp_path, per_band_api_data, sample_bm_data
+    ):
+        with mocked_http(per_band_api_data, sample_bm_data):
+            main(["-o", str(tmp_path), "-q"])
+
+        with open(tmp_path / "Channel.CSV") as f:
+            rows = list(csv.DictReader(f))
+        aprs = next(r for r in rows if r["Channel Name"] == "APRS 144.8000")
+
+        assert aprs["Receive Frequency"] == "144.80000"
+        assert aprs["Transmit Frequency"] == "144.80000"
+        assert aprs["Channel Type"] == "A-Analog"
+        assert aprs["Band Width"] == "12.5K"
+        assert aprs["APRS RX"] == "On"
+        assert aprs["APRS Report Type"] == "Analog"
+        assert aprs["Analog APRS PTT Mode"] == "Start Of Transmission"
+
+        with open(tmp_path / "Zone.CSV") as f:
+            zones = {r["Zone Name"]: r for r in csv.DictReader(f)}
+        assert zones["APRS"]["Zone Channel Member"] == "APRS 144.8000"
 
     def test_zone_names_are_unique(
         self, tmp_path, per_band_api_data, sample_bm_data

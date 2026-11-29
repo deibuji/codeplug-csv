@@ -58,6 +58,11 @@ class AnytoneChannel:
     contact: str = ""
     contact_call_type: str = "Group Call"
     tx_prohibit: str = "Off"
+    # Per-channel Anytone APRS switches.  Only analog channels use these; the
+    # CSV stores the radio's own display strings.
+    aprs_rx: str = "Off"
+    aprs_report_type: str = "Off"
+    analog_aprs_ptt_mode: str = "Off"
     # For zone assignment
     band: str = ""  # "2m" or "70cm"
     mode: str = ""  # "ANL" or "DMR"

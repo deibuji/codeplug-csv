@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from codeplug_csv.simplex import (
+    aprs_zone,
     get_static_zones,
     hotspot_zone,
     iss_zone,
@@ -75,6 +76,39 @@ class TestHotspot:
         zone = hotspot_zone()
         for ch in zone.channels:
             assert ch.contact == "Local"
+
+
+class TestAprs:
+    def test_zone_name(self):
+        zone = aprs_zone()
+        assert zone.name == "APRS"
+
+    def test_channel_count(self):
+        zone = aprs_zone()
+        assert len(zone.channels) == 1
+
+    def test_uk_aprs_frequency(self):
+        zone = aprs_zone()
+        channel = zone.channels[0]
+        assert channel.rx_freq == "144.80000"
+        assert channel.tx_freq == "144.80000"
+        assert channel.name == "APRS 144.8000"
+
+    def test_is_narrowband_analog(self):
+        """RSGB note 14: 144.800 must be NBFM next to the DV gateway."""
+        channel = aprs_zone().channels[0]
+        assert channel.channel_type == "A-Analog"
+        assert channel.bandwidth == "12.5K"
+
+    def test_analog_aprs_enabled(self):
+        channel = aprs_zone().channels[0]
+        assert channel.aprs_rx == "On"
+        assert channel.aprs_report_type == "Analog"
+        assert channel.analog_aprs_ptt_mode == "Start Of Transmission"
+
+    def test_name_length(self):
+        channel = aprs_zone().channels[0]
+        assert len(channel.name) <= 16
 
 
 class TestVhfFmSimplex:
@@ -490,14 +524,14 @@ class TestMarineVhf:
 
 
 class TestGetStaticZones:
-    def test_returns_eight_zones(self):
+    def test_returns_nine_zones(self):
         zones = get_static_zones()
-        assert len(zones) == 8
+        assert len(zones) == 9
 
     def test_total_channel_count(self):
         zones = get_static_zones()
         total = sum(len(z.channels) for z in zones)
-        assert total == 123
+        assert total == 124
 
     def test_zone_names(self):
         zones = get_static_zones()
@@ -511,6 +545,7 @@ class TestGetStaticZones:
             "PMR446",
             "ISS",
             "MARINE VHF",
+            "APRS",
         ]
 
     def test_frequency_names_use_four_decimals(self):

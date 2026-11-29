@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .config import APRS_PTT_START, APRS_REPORT_ANALOG, APRS_RX_ON
 from .models import AnytoneChannel, AnytoneZone
 
 
@@ -124,6 +125,35 @@ def hotspot_zone() -> AnytoneZone:
         ),
     ]
     return AnytoneZone(name="HOTSPOT", channels=channels)
+
+
+# ---------- UK Analog APRS ----------
+
+# RSGB band plan: 144.800 MHz is the unconnected-net/MGM channel used by APRS
+# (and UIView) across the UK and IARU Region 1.  It must be NBFM on 12.5 kHz
+# spacing so it does not splatter into the 144.8125 MHz DV gateway.
+UK_APRS_FREQ = 144.800
+
+
+def aprs_zone() -> AnytoneZone:
+    """The UK 2m analog APRS channel at 144.800 MHz.
+
+    The channel enables analog APRS receive and configures the radio's APRS
+    engine to send a position packet when PTT is pressed.  The APRS identity,
+    path and beacon interval are global CPS settings, not channel columns.
+    """
+    freq_str = _mhz_str(UK_APRS_FREQ)
+    channel = AnytoneChannel(
+        name=f"APRS {_name_freq(UK_APRS_FREQ)}",
+        rx_freq=freq_str,
+        tx_freq=freq_str,
+        channel_type="A-Analog",
+        bandwidth="12.5K",
+        aprs_rx=APRS_RX_ON,
+        aprs_report_type=APRS_REPORT_ANALOG,
+        analog_aprs_ptt_mode=APRS_PTT_START,
+    )
+    return AnytoneZone(name="APRS", channels=[channel])
 
 
 # ---------- VHF FM Simplex ----------
@@ -342,4 +372,5 @@ def get_static_zones() -> list[AnytoneZone]:
         pmr446_zone(),
         iss_zone(),
         marine_vhf_zone(),
+        aprs_zone(),
     ]
